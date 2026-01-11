@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>100 Ülke Dev Karambol</title>
+    <script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js"></script>
+    <style>
+        body { margin: 0; background-color: #000; overflow: hidden; color: #fff; font-family: 'Arial', sans-serif; display: flex; }
+        #canvas-container { flex-grow: 1; display: flex; justify-content: center; align-items: center; background: radial-gradient(circle, #111 0%, #000 100%); }
+        #sidebar { width: 180px; background: #111; border-left: 2px solid #333; height: 100vh; display: flex; flex-direction: column; }
+        #sidebar h3 { text-align: center; font-size: 14px; padding: 10px; margin: 0; background: #222; color: gold; border-bottom: 1px solid #444; }
+        #ranking { flex-grow: 1; overflow-y: auto; padding: 10px; font-size: 12px; line-height: 1.6; }
+        .rank-item { border-bottom: 1px solid #222; padding: 3px 0; display: flex; justify-content: space-between; }
+        canvas { max-width: 100%; max-height: 100%; border: 1px solid #333; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div id="sidebar">
+        <h3>SIRALAMA</h3>
+        <div id="ranking"></div>
+    </div>
+
+<script>
+window.onload = function() {
+    if (typeof Matter === 'undefined') {
+        alert("Fizik motoru yüklenemedi. Lütfen internetinizi kontrol edip sayfayı yenileyin.");
+        return;
+    }
+
+    const { Engine, Render, Runner, Bodies, Composite, Body, Events, Vector } = Matter;
+
+    const engine = Engine.create();
+    engine.gravity.y = 1.8; 
+
+    // Boyutları manuel sabitleyelim (Siyah ekran riskine karşı)
+    const gameW = 600;
+    const gameH = 800;
+
+    const render = Render.create({
+        element: document.getElementById('canvas-container'),
+        engine: engine,
+        options: {
+            width: gameW,
+            height: gameH,
+            wireframes: false,
+            background: 'transparent'
+        }
+    });
+
+    Render.run(render);
+    const runner = Runner.create();
+    Runner.run(runner, engine);
+
+    const centerX = gameW / 2;
+    const centerY = gameH / 2;
+    const cageRadius = 260;
+    let winners = [];
+
+    // --- 100 ÜLKE ---
+    const countryCodes = ['tr','us','gb','de','fr','it','es','br','ar','jp','kr','cn','ru','in','ca','au','mx','nl','be','ch','se','no','dk','fi','pt','gr','pl','ua','ro','at','hu','cz','sk','ie','nz','za','eg','ng','ma','sa','ae','qa','il','ir','pk','id','th','vn','ph','my','sg','kz','uz','az','ge','am','cl','co','pe','ve','ec','uy','py','bo','cu','do','pa','cr','jm','is','ee','lv','lt','bg','hr','si','rs','ba','mk','al','cy','mt','lu','li','mc','ad','sm','va','bw','gh','ke','tz','ug','sn','et','dz','tn','ly'];
+
+    // --- HALKA ---
+    const segments = 60;
+    const gapIndex = [0, 1, 2, 3, 4]; // Kapı genişliği
+    const cageParts = [];
+
+    for (let i = 0; i < segments; i++) {
+        if (gapIndex.includes(i)) continue;
+        const angle = (i / segments) * Math.PI * 2;
+        const x = centerX + Math.cos(angle) * cageRadius;
+        const y = centerY + Math.sin(angle) * cageRadius;
+        const part = Bodies.rectangle(x, y, 40, 25, {
+            isStatic: true,
+            angle: angle + Math.PI / 2,
+            restitution: 1.8, // Ultra sekme
+            render: { fillStyle: '#fff' }
+        });
+        cageParts.push(part);
+    }
+    Composite.add(world = engine.world, cageParts);
+
+    // --- ÜLKELERİ MERKEZE SIKIŞTIR ---
+    const rowLen = 10;
+    const spacing = 22;
+
+    countryCodes.forEach((code, i) => {
+        const x = centerX - (rowLen * spacing / 2) + (i % rowLen) * spacing;
+        const y = centerY - (10 * spacing / 2) + Math.floor(i / rowLen) * spacing;
+
+        const flag = Bodies.circle(x, y, 10, {
+            restitution: 1.4,
+            friction: 0,
+            frictionAir: 0,
+            label: code.toUpperCase(),
+            render: {
+                fillStyle: i % 2 === 0 ? '#ff0000' : '#00ff00', // Resim gelmezse kırmızı-yeşil toplar
+                sprite: {
+                    texture: `https://flagcdn.com/w80/${code}.png`,
+                    xScale: 0.35, yScale: 0.35
+                }
+            }
+        });
+        // İlk hareket
+        Body.setVelocity(flag, { x: (Math.random()-0.5)*15, y: (Math.random()-0.5)*15 });
+        Composite.add(engine.world, flag);
+    });
+
+    // --- DÖNGÜ ---
+    Events.on(engine, 'beforeUpdate', () => {
+        const rotSpeed = 0.04;
+        cageParts.forEach(part => {
+            const curA = Math.atan2(part.position.y - centerY, part.position.x - centerX);
+            const nextA = curA + rotSpeed;
+            Body.setPosition(part, { 
+                x: centerX + Math.cos(nextA) * cageRadius, 
+                y: centerY + Math.sin(nextA) * cageRadius 
+            });
+            Body.setAngle(part, nextA + Math.PI / 2);
+        });
+
+        // Kazanma kontrolü
+        const bodies = Composite.allBodies(engine.world);
+        bodies.forEach(body => {
+            if (!body.isStatic) {
+                // Karambol Boost: Sürekli hızlandır
+                if(body.speed < 5) Body.setVelocity(body, { x: body.velocity.x * 1.01, y: body.velocity.y * 1.01 });
+
+                const dist = Vector.magnitude(Vector.sub(body.position, {x: centerX, y: centerY}));
+                if (dist > cageRadius + 50 && !winners.includes(body.label)) {
+                    winners.push(body.label);
+                    addRank(body.label);
+                    Composite.remove(engine.world, body); // Ekrandan sil ki kasmısın
+                }
+            }
+        });
+    });
+
+    function addRank(name) {
+        const div = document.createElement('div');
+        div.className = 'rank-item';
+        div.innerHTML = `<span>${winners.length}.</span> <span>${name}</span>`;
+        const container = document.getElementById('ranking');
+        container.appendChild(div);
+        container.scrollTop = container.scrollHeight;
+    }
+};
+</script>
+</body>
+</html>
+
